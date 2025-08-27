@@ -13,53 +13,51 @@ CHANNEL_ID = '@ichnya'
 REGION_ID = 143
 
 bot = Bot(token=TOKEN)
-previous_alert = None  # Стартове значення
+previous_alert = None  # попередній стан
 
 async def check_alerts():
-        global previous_alert
-        url = "https://alerts.com.ua/api/states"
+    global previous_alert
+    url = "https://alerts.com.ua/api/states"
 
-        while True:
-            try:
-                response = requests.get(url)
-                print(f"[LOG] Статус запиту: {response.status_code}")
+    while True:
+        try:
+            response = requests.get(url)
+            data = response.json()
 
-                if response.status_code == 200:
-                    data = response.json()
-                    states = data.get("states", [])
+            # знаходимо Чернігівську область
+            chernihiv = next((s for s in data["states"] if s["name"] == "Чернігівська область"), None)
+            if not chernihiv:
+                print("[ERROR] Чернігівська область не знайдена в API")
+                await asyncio.sleep(30)
+                continue
 
-                    region = next((r for r in states if r.get("id") == REGION_ID), None)
+            # шукаємо Прилуцький район у districts
+            pryluky = next((d for d in chernihiv.get("districts", []) if d["id"] == REGION_ID), None)
+            if not pryluky:
+                print(f"[ERROR] Район з ID {REGION_ID} не знайдений")
+                await asyncio.sleep(30)
+                continue
 
-                    if region:
-                        current_alert = region.get("alert", False)
-                        print(f"[DEBUG] Поточний: {current_alert}, Попередній: {previous_alert}")
+            # поточний статус
+            alert = pryluky["alert"]
 
-                        if previous_alert is None:
-                            # 🟡 Перше повідомлення після запуску
-                            previous_alert = current_alert
-                            msg = "🚨 Тривога активна на момент запуску." if current_alert else "✅ Відбій тривоги на момент запуску."
-                            await bot.send_message(chat_id=CHANNEL_ID, text=f"▶️ Бот запущено\n{msg}")
-                        elif current_alert != previous_alert:
-                            # 🔄 Статус змінився
-                            previous_alert = current_alert
-                            if current_alert:
-                                await bot.send_message(chat_id=CHANNEL_ID, text="🚨 Повітряна тривога в Чернігівській області!")
-                            else:
-                                await bot.send_message(chat_id=CHANNEL_ID, text="✅ Відбій повітряної тривоги.")
-                        else:
-                            print("[INFO] Стан не змінився.")
-                    else:
-                        print(f"[WARN] Область з ID {REGION_ID} не знайдена в API")
+            # перевірка зміни стану
+            if alert != previous_alert:
+                previous_alert = alert
+                if alert:
+                    text = "🚨 Повітряна тривога у Прилуцькому районі!"
                 else:
-                    print(f"[ERROR] Помилка HTTP: {response.status_code}")
+                    text = "✅ Відбій у Прилуцькому районі!"
+                await bot.send_message(CHAT_ID, text)
+                print(f"[INFO] {text}")
 
-            except Exception as e:
-                print(f"[EXCEPTION] Виняток при запиті: {e}")
+        except Exception as e:
+            print(f"[ERROR] {e}")
 
-            await asyncio.sleep(30)  # 🔁 Перевіряємо кожні 30 секунд
+        await asyncio.sleep(30)  # перевірка кожні 30 секунд
 
 async def main():
-        await check_alerts()
+    await check_alerts()
 
-if __name__ == '__main__':
-        asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())
